@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>تحدي الثلاثين وبرا السالفة - أونلاين</title>
+  <style>
+    body { font-family: Tahoma, Arial, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; }
+    .box { max-width: 760px; margin: auto; background: #1e293b; border-radius: 14px; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+    input, select, button { padding: 10px 14px; border-radius: 8px; border: none; font-size: 15px; margin: 4px; }
+    input, select { background: #0f172a; color: #f8fafc; border: 1px solid #334155; }
+    button { background: #3b82f6; color: #fff; cursor: pointer; font-weight: bold; }
+    button:hover { background: #2563eb; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .card { background: #0f172a; padding: 14px; border-radius: 10px; margin-top: 14px; }
+    .status { font-size: 13px; color: #94a3b8; margin-bottom: 10px; }
+    .secret { font-size: 20px; font-weight: bold; color: #22c55e; }
+    .outsider { font-size: 20px; font-weight: bold; color: #ef4444; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>تحدي الثلاثين &amp; برا السالفة (أونلاين)</h2>
+    <div id="status" class="status">جاري الاتصال بالسيرفر...</div>
+
+    <div class="row">
+      <input id="nameInput" placeholder="اسمك" value="لاعب" />
+      <input id="roomInput" placeholder="رمز الغرفة مثلاً ROOM1" value="ROOM1" />
+      <button onclick="joinRoom()">دخول الغرفة</button>
+    </div>
+
+    <div id="roomSection" class="card" style="display:none;">
+      <div>
+        الغرفة: <strong id="currentRoomLabel"></strong> |
+        الفئة: <strong id="currentCatLabel">الكل</strong> |
+        الأسئلة المتبقية: <strong id="remainingQ">-</strong>
+      </div>
+      <div id="playersList" style="margin-top:8px;"></div>
+
+      <div class="row" style="margin-top:12px;">
+        <select id="catSelect" onchange="changeCategory()">
+          <option value="الكل">كل الفئات</option>
+          <option value="معلومات عامة">معلومات عامة</option>
+          <option value="تاريخ وجغرافيا">تاريخ وجغرافيا</option>
+          <option value="علوم وتقنية">علوم وتقنية</option>
+          <option value="رياضة وثقافة">رياضة وثقافة</option>
+        </select>
+        <button onclick="startChallenge()">سؤال جديد (تحدي الثلاثين)</button>
+        <button onclick="startBarra()" style="background:#8b5cf6;">جولة برا السالفة</button>
+      </div>
+
+      <details style="margin-top:12px;">
+        <summary style="cursor:pointer; color:#93c5fd;">إضافة سؤال جديد للغرفة</summary>
+        <div style="margin-top:8px;">
+          <input id="newQText" placeholder="نص السؤال" style="width:95%;" />
+          <div class="row" style="margin-top:6px;">
+            <input id="opt0" placeholder="خيار 1" />
+            <input id="opt1" placeholder="خيار 2" />
+            <input id="opt2" placeholder="خيار 3 (اختياري)" />
+            <input id="opt3" placeholder="خيار 4 (اختياري)" />
+          </div>
+          <div class="row" style="margin-top:6px;">
+            <select id="correctAns">
+              <option value="0">الإجابة الصحيحة: خيار 1</option>
+              <option value="1">الإجابة الصحيحة: خيار 2</option>
+              <option value="2">الإجابة الصحيحة: خيار 3</option>
+              <option value="3">الإجابة الصحيحة: خيار 4</option>
+            </select>
+            <button onclick="addQuestion()" style="background:#10b981;">إضافة السؤال</button>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div id="challengeBox" class="card" style="display:none;">
+      <div>الوقت المتبقي: <strong id="timer">30</strong> ثانية | الفئة: <span id="qCat"></span></div>
+      <h3 id="qText"></h3>
+      <div id="optsGrid" class="grid"></div>
+      <div id="qFeedback" style="margin-top:10px;"></div>
+    </div>
+
+    <div id="barraBox" class="card" style="display:none;">
+      <div>السالفة / التلميح: <strong id="barraHint"></strong></div>
+      <div id="barraRole" style="margin-top:10px;"></div>
+      <div id="voteSection" style="margin-top:12px;"></div>
+      <div id="barraResult" style="margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <script>
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${location.host}`);
+    let latestPlayers = [];
+    let myId = null;
+
+    ws.onopen = () => {
+      document.getElementById('status').textContent = 'متصل بالسيرفر أونلاين';
+    };
+
+    ws.onclose = () => {
+      document.getElementById('status').textContent = 'انقطع الاتصال بالسيرفر';
+    };
+
+    ws.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+
+      if (msg.type === 'connected') myId = msg.playerId;
+
+      if (msg.type === 'joined_room') {
+        document.getElementById('roomSection').style.display = 'block';
+        document.getElementById('currentRoomLabel').textContent = msg.roomCode;
+        document.getElementById('currentCatLabel').textContent = msg.selectedCat || 'الكل';
+        document.getElementById('remainingQ').textContent = msg.remainingQuestions;
+      }
+
+      if (msg.type === 'category_updated' || msg.type === 'question_added') {
+        if (msg.selectedCat) {
+          document.getElementById('currentCatLabel').textContent = msg.selectedCat;
+        }
+        if (typeof msg.remainingQuestions === 'number') {
+          document.getElementById('remainingQ').textContent = msg.remainingQuestions;
+        }
+        if (msg.type === 'question_added') {
+          alert('تمت إضافة السؤال إلى بنك أسئلة الغرفة!');
+        }
+      }
+
+      if (msg.type === 'room_update' || msg.type === 'scores_update') {
+        latestPlayers = msg.players;
+        renderPlayers(msg.players);
+      }
+
+      if (msg.type === 'challenge_question') {
+        document.getElementById('barraBox').style.display = 'none';
+        document.getElementById('challengeBox').style.display = 'block';
+        document.getElementById('qFeedback').textContent = '';
+        document.getElementById('timer').textContent = msg.timeLeft;
+        document.getElementById('qCat').textContent = msg.question.cat;
+        document.getElementById('qText').textContent = msg.question.q;
+        document.getElementById('remainingQ').textContent = msg.remainingQuestions;
+
+        const grid = document.getElementById('optsGrid');
+        grid.innerHTML = '';
+        msg.question.opts.forEach((opt, idx) => {
+          const btn = document.createElement('button');
+          btn.textContent = opt;
+          btn.onclick = () => ws.send(JSON.stringify({ type: 'answer_challenge', optionIndex: idx }));
+          grid.appendChild(btn);
+        });
+      }
+
+      if (msg.type === 'timer_tick') {
+        document.getElementById('timer').textContent = msg.timeLeft;
+      }
+
+      if (msg.type === 'answer_result') {
+        document.getElementById('qFeedback').textContent = msg.isCorrect
+          ? `إجابة صحيحة! نقاطك الحالية: ${msg.score}`
+          : `إجابة خاطئة! نقاطك الحالية: ${msg.score}`;
+      }
+
+      if (msg.type === 'challenge_reveal') {
+        const btns = document.querySelectorAll('#optsGrid button');
+        if (btns[msg.correctIndex]) {
+          btns[msg.correctIndex].style.background = '#16a34a';
+        }
+      }
+
+      if (msg.type === 'barra_start') {
+        document.getElementById('challengeBox').style.display = 'none';
+        document.getElementById('barraBox').style.display = 'block';
+        document.getElementById('barraResult').textContent = '';
+        document.getElementById('barraHint').textContent = msg.hint;
+
+        const roleEl = document.getElementById('barraRole');
+        if (msg.role === 'outsider') {
+          roleEl.innerHTML = '<span class="outsider">أنت برا السالفة! حاول تمويه البقية ولا تكشف نفسك.</span>';
+        } else {
+          roleEl.innerHTML = `الكلمة السرية: <span class="secret">${msg.secretWord}</span>`;
+        }
+
+        const voteEl = document.getElementById('voteSection');
+        voteEl.innerHTML = '<div>صوّت على من تشك أنه برا السالفة:</div>';
+        latestPlayers.forEach(p => {
+          const btn = document.createElement('button');
+          btn.textContent = p.name;
+          btn.onclick = () => {
+            ws.send(JSON.stringify({ type: 'vote_barra', targetId: p.id }));
+            voteEl.querySelectorAll('button').forEach(b => b.disabled = true);
+          };
+          voteEl.appendChild(btn);
+        });
+      }
+
+      if (msg.type === 'barra_result') {
+        const outsider = latestPlayers.find(p => p.id === msg.outsiderId);
+        document.getElementById('barraResult').innerHTML =
+          `الكلمة كانت: <strong>${msg.secretWord}</strong> — برا السالفة كان: <strong>${outsider ? outsider.name : ''}</strong> — ` +
+          (msg.caughtOutsider ? 'تم كشفه!' : 'نجا من الكشف!');
+        renderPlayers(msg.players);
+      }
+
+      if (msg.type === 'error') {
+        alert(msg.message);
+      }
+    };
+
+    function renderPlayers(players) {
+      const el = document.getElementById('playersList');
+      el.innerHTML = 'اللاعبون: ' + players.map((p, i) => `${i === 0 ? '👑 ' : ''}${p.name} (${p.score} نقطة)`).join(' | ');
+    }
+
+    function joinRoom() {
+      ws.send(JSON.stringify({
+        type: 'join_room',
+        playerName: document.getElementById('nameInput').value,
+        roomCode: document.getElementById('roomInput').value
+      }));
+    }
+
+    function changeCategory() {
+      ws.send(JSON.stringify({
+        type: 'set_category',
+        category: document.getElementById('catSelect').value
+      }));
+    }
+
+    function addQuestion() {
+      const opts = [
+        document.getElementById('opt0').value,
+        document.getElementById('opt1').value,
+        document.getElementById('opt2').value,
+        document.getElementById('opt3').value
+      ].filter(v => v.trim() !== '');
+
+      ws.send(JSON.stringify({
+        type: 'add_question',
+        q: document.getElementById('newQText').value,
+        cat: document.getElementById('catSelect').value === 'الكل' ? 'معلومات عامة' : document.getElementById('catSelect').value,
+        opts,
+        ans: Number(document.getElementById('correctAns').value)
+      }));
+    }
+
+    function startChallenge() {
+      ws.send(JSON.stringify({ type: 'start_challenge' }));
+    }
+
+    function startBarra() {
+      ws.send(JSON.stringify({ type: 'start_barra' }));
+    }
+  </script>
+</body>
+</html>
